@@ -182,7 +182,7 @@ class TestModuleDownloadFromDifferentSources(TestCase):
         self.assertModule(gextension)
         self.assertTrue(gextension.outputs.stderr)
         ext_path_str = re.search(
-            rf"^{_('Path to the source code:')}(\n|\n\n)(.+?)\n",
+            rf"^{_('Path to the source code:')}(\r?\n|\r?\n\r?\n)(.+?)\r?\n",
             gextension.outputs.stderr,
             re.MULTILINE,
         )
