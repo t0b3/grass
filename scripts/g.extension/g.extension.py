@@ -1216,7 +1216,7 @@ def install_extension(source=None, url=None, xmlurl=None, branch=None):
     for extension in edict:
         ret1 = 0
         new_modules_ext = None
-        if sys.platform == "win32":
+        if sys.platform == "win32" and not flags["d"]:
             ret1, new_modules_ext, new_files_ext = install_extension_win(
                 extension, url=url
             )
@@ -3001,7 +3001,7 @@ def main():
 
     if options["operation"] == "add":
         check_dirs()
-        if sys.platform == "win32":
+        if sys.platform == "win32" and not flags["d"]:
             install_extension(url=original_url)
         else:
             if original_url == "" or flags["o"]:
