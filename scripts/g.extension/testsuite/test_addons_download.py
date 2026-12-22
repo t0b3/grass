@@ -10,6 +10,7 @@ SPDX-FileCopyrightText: GRASS Development Team
 SPDX-License-Identifier: GPL-2.0-or-later
 """
 
+import os
 import re
 import sys
 import unittest
@@ -135,10 +136,12 @@ class TestModuleDownloadFromDifferentSources(TestCase):
             "g.extension", extension="r.gdd", prefix=str(self.install_prefix)
         )
 
+        env = os.environ.copy()
+        env["GRASS_ADDON_BASE"] = str(self.install_prefix)
         for file in files:
             self.assertFileExists(file)
             if file.suffix not in {".html", ".md"}:
-                self.assertModule(str(file), help=True)
+                self.assertModule(str(file), help=True, env_=env)
 
     @unittest.skipIf(ms_windows, "currently not supported on MS Windows")
     def test_github_install_official_multimodule(self):
@@ -161,7 +164,11 @@ class TestModuleDownloadFromDifferentSources(TestCase):
                 [
                     self.install_prefix / "scripts" / "i.sentinel.parallel.download",
                     self.install_prefix / "scripts" / "i.sentinel.import",
-                    self.install_prefix / "docs" / "mkdocs" / "source" / "i.sentinel.import.md",
+                    self.install_prefix
+                    / "docs"
+                    / "mkdocs"
+                    / "source"
+                    / "i.sentinel.import.md",
                 ]
             )
 
@@ -169,10 +176,12 @@ class TestModuleDownloadFromDifferentSources(TestCase):
             "g.extension", extension="i.sentinel", prefix=str(self.install_prefix)
         )
 
+        env = os.environ.copy()
+        env["GRASS_ADDON_BASE"] = str(self.install_prefix)
         for file in files:
             self.assertFileExists(file)
             if file.suffix not in {".html", ".md", ".py"}:
-                self.assertModule(str(file), help=True)
+                self.assertModule(str(file), help=True, env_=env)
 
     def test_github_install_official_non_exists_module(self):
         """Test installing non exists extension from official addons repository"""
