@@ -40,8 +40,11 @@ class TestModuleDownloadFromDifferentSources(TestCase):
     files = [
         install_prefix / "scripts" / "r.example.plus",
         install_prefix / "docs" / "html" / "r.example.plus.html",
-        install_prefix / "docs" / "mkdocs" / "source" / "r.example.plus.md",
     ]
+    if not ms_windows:
+        files.append(
+            install_prefix / "docs" / "mkdocs" / "source" / "r.example.plus.md"
+        )
 
     def setUp(self):
         """Make sure we are not dealing with some old files"""
@@ -96,8 +99,11 @@ class TestModuleDownloadFromDifferentSources(TestCase):
         files = [
             self.install_prefix / "scripts" / "r.sim.stats",
             self.install_prefix / "docs" / "html" / "r.sim.stats.html",
-            self.install_prefix / "docs" / "mkdocs" / "source" / "r.sim.stats.md",
         ]
+        if not ms_windows:
+            files.append(
+                self.install_prefix / "docs" / "mkdocs" / "source" / "r.sim.stats.md"
+            )
         self.assertModule(
             "g.extension",
             extension="r.sim.stats",
@@ -114,12 +120,16 @@ class TestModuleDownloadFromDifferentSources(TestCase):
         """Test installing C-extension from official addons repository"""
         files = [
             self.install_prefix / "docs" / "html" / "r.gdd.html",
-            self.install_prefix / "docs" / "mkdocs" / "source" / "r.gdd.md",
         ]
         if ms_windows:
             files.append(self.install_prefix / "bin" / "r.gdd.exe")
         else:
-            files.append(self.install_prefix / "bin" / "r.gdd")
+            files.extend(
+                [
+                    self.install_prefix / "bin" / "r.gdd",
+                    self.install_prefix / "docs" / "mkdocs" / "source" / "r.gdd.md",
+                ]
+            )
 
         self.assertModule(
             "g.extension", extension="r.gdd", prefix=str(self.install_prefix)
@@ -136,7 +146,6 @@ class TestModuleDownloadFromDifferentSources(TestCase):
         files = [
             self.install_prefix / "docs" / "html" / "i.sentinel.parallel.download.html",
             self.install_prefix / "docs" / "html" / "i.sentinel.import.html",
-            self.install_prefix / "docs" / "mkdocs" / "source" / "i.sentinel.import.md",
         ]
         if ms_windows:
             files.extend(
@@ -152,6 +161,7 @@ class TestModuleDownloadFromDifferentSources(TestCase):
                 [
                     self.install_prefix / "scripts" / "i.sentinel.parallel.download",
                     self.install_prefix / "scripts" / "i.sentinel.import",
+                    self.install_prefix / "docs" / "mkdocs" / "source" / "i.sentinel.import.md",
                 ]
             )
 
