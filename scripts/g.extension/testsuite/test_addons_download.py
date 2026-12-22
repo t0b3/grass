@@ -130,6 +130,7 @@ class TestModuleDownloadFromDifferentSources(TestCase):
             if file.suffix not in {".html", ".md"}:
                 self.assertModule(str(file), help=True)
 
+    @unittest.skipIf(ms_windows, "currently not supported on MS Windows")
     def test_github_install_official_multimodule(self):
         """Test installing multi-module extension from official addons repository"""
         files = [
