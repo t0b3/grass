@@ -110,6 +110,7 @@ class TestModuleDownloadFromDifferentSources(TestCase):
             if file.suffix not in {".html", ".md"}:
                 self.assertModule(str(file), help=True)
 
+    @unittest.skipIf(ms_windows, "currently not supported on MS Windows")
     def test_github_install_official(self):
         """Test installing C-extension from official addons repository"""
         files = [
@@ -130,6 +131,7 @@ class TestModuleDownloadFromDifferentSources(TestCase):
             if file.suffix not in {".html", ".md"}:
                 self.assertModule(str(file), help=True)
 
+    @unittest.skipIf(ms_windows, "currently not supported on MS Windows")
     def test_github_install_official_multimodule(self):
         """Test installing multi-module extension from official addons repository"""
         files = [
@@ -182,7 +184,7 @@ class TestModuleDownloadFromDifferentSources(TestCase):
         self.assertModule(gextension)
         self.assertTrue(gextension.outputs.stderr)
         ext_path_str = re.search(
-            rf"^{_('Path to the source code:')}(\n|\n\n)(.+?)\n",
+            rf"^{_('Path to the source code:')}(\r?\n|\r?\n\r?\n)(.+?)\r?\n",
             gextension.outputs.stderr,
             re.MULTILINE,
         )
