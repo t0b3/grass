@@ -198,3 +198,19 @@ def test_boundary_without_area_next_to_area(tools):
     after = topology(tools, output)
     assert (after["areas"], after["centroids"]) == (1, 1)
     assert area_cat(tools, output, 50, 50) == 1
+
+
+def test_features_are_found_by_category(tools):
+    """All centroids of the output can be selected by category
+
+    v.edit looks up categories in the category index of the map, unlike
+    tools which read the categories of each feature.
+    """
+    name = create(tools, "indexed", ring())
+    output, _ = generalize(tools, name, 10)
+    n_centroids = topology(tools, output)["centroids"]
+    assert n_centroids == 4 * N_SIDE + 1
+    selected = tools.v_edit(
+        map=output, tool="select", type="centroid", cats=f"1-{n_centroids}"
+    ).text
+    assert len([i for i in selected.split(",") if i.strip()]) == n_centroids

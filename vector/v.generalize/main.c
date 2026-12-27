@@ -585,8 +585,12 @@ int main(int argc, char *argv[])
                       n_oversimplified);
         G_message("-----------------------------------------------------");
 
-        /* make sure that clean topo is built at the end */
-        Vect_build_partial(&Out, GV_BUILD_NONE);
+        /* Lines, nodes and the line spatial index are up to date:
+         * check_topo() re-registers every changed boundary with
+         * dig_restore_line(). Only areas, isles and centroid attachments may
+         * be stale, so drop topology to GV_BUILD_BASE and rebuild from there
+         * instead of re-reading all primitives from GV_BUILD_NONE. */
+        Vect_build_partial(&Out, GV_BUILD_BASE);
         if (error_out->answer)
             Vect_build_partial(&Error, GV_BUILD_NONE);
     }
