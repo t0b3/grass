@@ -501,8 +501,8 @@ int check_topo(struct Map_info *Out, int line, struct line_pnts *APoints,
 
         /* The boxes of the areas and isles on both sides may now be out of
          * date in the spatial index. Nothing may read them, e.g. with
-         * Vect_get_area_box() or Vect_find_area(), before main() builds
-         * topology again from GV_BUILD_NONE. */
+         * Vect_get_area_box() or Vect_find_area(), before main() rebuilds
+         * areas and isles from GV_BUILD_BASE. */
 
         /* done */
         return 1;
