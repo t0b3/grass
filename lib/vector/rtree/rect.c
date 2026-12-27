@@ -429,7 +429,7 @@ RectReal RTreeRectSphericalVolume(struct RTree_Rect *R, struct RTree *t)
 RectReal RTreeRectSphericalVolume(struct RTree_Rect *r, struct RTree *t)
 {
     int i;
-    double sum_of_squares = 0, extent;
+    double sum_of_squares = 0, extent, volume;
 
     /* assert(r); */
 
@@ -443,8 +443,15 @@ RectReal RTreeRectSphericalVolume(struct RTree_Rect *r, struct RTree *t)
         sum_of_squares += extent * extent / 4.;
     }
 
-    return (RectReal)(pow(sqrt(sum_of_squares), t->ndims) *
-                      UnitSphereVolumes[t->ndims]);
+    /* radius^ndims, computed from the squared radius by multiplication: a
+     * square root is needed only for an odd number of dimensions. pow() was
+     * the largest cost of inserting (RTreePickBranch() calls this for every
+     * candidate branch). */
+    volume = (t->ndims % 2) ? sqrt(sum_of_squares) : 1.;
+    for (i = 0; i < t->ndims / 2; i++)
+        volume *= sum_of_squares;
+
+    return (RectReal)(volume * UnitSphereVolumes[t->ndims]);
 }
 
 /*
