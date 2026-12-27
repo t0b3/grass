@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <assert.h>
 #include <grass/gis.h>
 #include "index.h"
@@ -159,63 +160,144 @@ void RTreeNodeCover(struct RTree_Node *n, struct RTree_Rect *r, struct RTree *t)
     }
 }
 
+/* volumes of the unit spheres by number of dimensions, defined in rect.c */
+extern const double UnitSphereVolumes[];
+
 /*
- * Idea from R*-tree, modified: not overlap size but overlap number
- *
- * Pick a branch from leaf nodes (current node has level 1).  Pick the
- * one that will result in the smallest number of overlapping siblings.
- * This will result in the least ambiguous node covering the new
- * rectangle, improving search speed.
- * In case of a tie, pick the one which needs the smallest increase in
- * area to accommodate the new rectangle, then the smallest area before,
- * to get the best resolution when searching.
+ * The functions below take the number of dimensions as an argument. With a
+ * constant number, the compiler can unroll the loops over the dimensions, see
+ * RTreePickBranch(). That requires inlining, which compilers may skip for
+ * functions of this size.
  */
-static int RTreePickLeafBranch(struct RTree_Rect *r, struct RTree_Node *n,
-                               struct RTree *t)
+#if defined(__GNUC__)
+#define FORCE_INLINE static inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define FORCE_INLINE static __forceinline
+#else
+#define FORCE_INLINE static inline
+#endif
+
+/* Volume of the bounding sphere of a rectangle, 0 if it is undefined */
+FORCE_INLINE RectReal bounding_sphere_volume(const RectReal *low,
+                                             const RectReal *high, int ndims)
 {
-    struct RTree_Rect *rr;
-    int i, j;
-    RectReal increase, bestIncr = -1, area, bestArea = 0;
-    int best = 0, bestoverlap;
-    int overlap;
+    int i;
+    double sum_of_squares = 0, extent, volume;
 
-    bestoverlap = t->nodecard + 1;
+    if (low[0] > high[0])
+        return (RectReal)0;
 
-    /* get the branch that will overlap with the smallest number of
-     * sibling branches when including the new rectangle */
-    for (i = 0; i < t->nodecard; i++) {
-        if (t->valid_child(&(n->branch[i].child))) {
-            rr = &n->branch[i].rect;
-            RTreeCombineRect(r, rr, &(t->orect), t);
-            area = RTreeRectSphericalVolume(rr, t);
-            increase = RTreeRectSphericalVolume(&(t->orect), t) - area;
+    for (i = 0; i < ndims; i++) {
+        extent = high[i] - low[i];
+        /* extent should be half extent : /4 */
+        sum_of_squares += extent * extent / 4.;
+    }
 
+    /* radius^ndims from the squared radius */
+    volume = (ndims % 2) ? sqrt(sum_of_squares) : 1.;
+    for (i = 0; i < ndims / 2; i++)
+        volume *= sum_of_squares;
+
+    return (RectReal)(volume * UnitSphereVolumes[ndims]);
+}
+
+/* Combine rectangles 1 and 2 to one that includes both, unless one of them is
+ * undefined */
+FORCE_INLINE void combine_bounds(const RectReal *low1, const RectReal *high1,
+                                 const RectReal *low2, const RectReal *high2,
+                                 RectReal *low, RectReal *high, int ndims)
+{
+    int i;
+
+    if (low1[0] > high1[0]) {
+        low1 = low2;
+        high1 = high2;
+    }
+    else if (low2[0] > high2[0]) {
+        low2 = low1;
+        high2 = high1;
+    }
+
+    for (i = 0; i < ndims; i++) {
+        low[i] = low1[i] < low2[i] ? low1[i] : low2[i];
+        high[i] = high1[i] > high2[i] ? high1[i] : high2[i];
+    }
+}
+
+/* Decide whether two rectangles overlap */
+FORCE_INLINE int bounds_overlap(const RectReal *low1, const RectReal *high1,
+                                const RectReal *low2, const RectReal *high2,
+                                int ndims)
+{
+    int i, overlap = 1;
+
+    /* no early exit: the outcome is hard to predict for the processor */
+    for (i = 0; i < ndims; i++)
+        overlap &= (low1[i] <= high2[i]) & (low2[i] <= high1[i]);
+
+    return overlap;
+}
+
+/*
+ * Pick a branch of a node for a new rectangle.
+ *
+ * If the children are leaf nodes (current node has level 1), use an idea from
+ * R*-tree, modified: not overlap size but overlap number.  Pick the branch
+ * that will result in the smallest number of overlapping siblings.  This will
+ * result in the least ambiguous node covering the new rectangle, improving
+ * search speed.
+ *
+ * On higher levels, or in case of a tie, pick the one that will need the
+ * smallest increase in area to accommodate the new rectangle.  This will
+ * result in the least total area for the covering rectangles in the current
+ * node.  In case of a tie, pick the one which was smaller before, to get the
+ * best resolution when searching.
+ *
+ * low and high: buffers for the bounds of the combined rectangle
+ */
+FORCE_INLINE int pick_branch(const struct RTree_Rect *r, struct RTree_Node *n,
+                             struct RTree *t, int ndims, RectReal *low,
+                             RectReal *high)
+{
+    const int above_leaf = n->level == 1;
+    const int nodecard = t->nodecard, leafcard = t->leafcard;
+    const int high_side = t->ndims_alloc; /* offset of the high sides */
+    const RectReal *bounds, *sibling;
+    RectReal increase, bestIncr = (RectReal)-1, area, bestArea = 0;
+    int i, j, overlap = 0, bestoverlap = nodecard + 1;
+    int best = 0;
+
+    for (i = 0; i < nodecard; i++) {
+        if (!t->valid_child(&(n->branch[i].child)))
+            continue;
+
+        bounds = n->branch[i].rect.boundary;
+        combine_bounds(r->boundary, r->boundary + high_side, bounds,
+                       bounds + high_side, low, high, ndims);
+        area = bounding_sphere_volume(bounds, bounds + high_side, ndims);
+        increase = bounding_sphere_volume(low, high, ndims) - area;
+
+        if (above_leaf) {
+            /* count the siblings which will overlap with the branch, until it
+             * has more of them than the best one */
             overlap = 0;
-            for (j = 0; j < t->leafcard; j++) {
+            for (j = 0; j < leafcard && overlap <= bestoverlap; j++) {
                 if (j != i) {
-                    rr = &n->branch[j].rect;
-                    overlap += RTreeOverlap(&(t->orect), rr, t);
+                    sibling = n->branch[j].rect.boundary;
+                    overlap += bounds_overlap(low, high, sibling,
+                                              sibling + high_side, ndims);
                 }
             }
+            if (overlap > bestoverlap)
+                continue;
+        }
 
-            if (overlap < bestoverlap) {
-                best = i;
-                bestoverlap = overlap;
-                bestArea = area;
-                bestIncr = increase;
-            }
-            else if (overlap == bestoverlap) {
-                /* resolve ties */
-                if (increase < bestIncr) {
-                    best = i;
-                    bestArea = area;
-                    bestIncr = increase;
-                }
-                else if (increase == bestIncr && area < bestArea) {
-                    best = i;
-                    bestArea = area;
-                }
-            }
+        if (overlap < bestoverlap || increase < bestIncr ||
+            (increase == bestIncr && area < bestArea)) {
+            best = i;
+            bestoverlap = overlap;
+            bestArea = area;
+            bestIncr = increase;
         }
     }
 
@@ -223,43 +305,26 @@ static int RTreePickLeafBranch(struct RTree_Rect *r, struct RTree_Node *n,
 }
 
 /*
- * Pick a branch.  Pick the one that will need the smallest increase
- * in area to accommodate the new rectangle.  This will result in the
- * least total area for the covering rectangles in the current node.
- * In case of a tie, pick the one which was smaller before, to get
- * the best resolution when searching.
+ * Pick a branch of a node for a new rectangle, see pick_branch().
+ *
+ * This takes most of the time of an insertion. Vector maps use 2 or 3
+ * dimensions, so let the compiler generate separate code for these.
  */
 int RTreePickBranch(struct RTree_Rect *r, struct RTree_Node *n, struct RTree *t)
 {
-    struct RTree_Rect *rr;
-    int i, first_time = 1;
-    RectReal increase, bestIncr = (RectReal)-1, area, bestArea = 0;
-    int best = 0;
+    RectReal low[3], high[3];
 
     assert((n)->level > 0); /* must not be called on leaf node */
 
-    if ((n)->level == 1)
-        return RTreePickLeafBranch(r, n, t);
-
-    for (i = 0; i < t->nodecard; i++) {
-        if (t->valid_child(&(n->branch[i].child))) {
-            rr = &n->branch[i].rect;
-            area = RTreeRectSphericalVolume(rr, t);
-            RTreeCombineRect(r, rr, &(t->orect), t);
-            increase = RTreeRectSphericalVolume(&(t->orect), t) - area;
-            if (increase < bestIncr || first_time) {
-                best = i;
-                bestArea = area;
-                bestIncr = increase;
-                first_time = 0;
-            }
-            else if (increase == bestIncr && area < bestArea) {
-                best = i;
-                bestArea = area;
-            }
-        }
+    switch (t->ndims) {
+    case 2:
+        return pick_branch(r, n, t, 2, low, high);
+    case 3:
+        return pick_branch(r, n, t, 3, low, high);
+    default:
+        return pick_branch(r, n, t, t->ndims, t->orect.boundary,
+                           t->orect.boundary + t->ndims_alloc);
     }
-    return best;
 }
 
 /* Disconnect a dependent node. */
