@@ -123,6 +123,28 @@ int Vect_build_nat(struct Map_info *Map, int build)
 
         plus->built = GV_BUILD_BASE;
     }
+    else if (build == GV_BUILD_ALL) {
+        int c;
+
+        /* Primitives are registered already (upgrade from GV_BUILD_BASE or
+         * higher), but Vect_build_partial() has emptied the category index
+         * for the upgrade to GV_BUILD_ALL. Add the categories of all
+         * primitives again; coordinates are not read. */
+        for (i = 1; i <= plus->n_lines; i++) {
+            if (plus->Line[i] == NULL)
+                continue;
+
+            type = V1_read_line_nat(Map, NULL, Cats, plus->Line[i]->offset);
+            if (type < 0) {
+                G_warning(_("Unable to read vector map"));
+                return 0;
+            }
+            for (c = 0; c < Cats->n_cats; c++)
+                dig_cidx_add_cat(plus, Cats->field[c], Cats->cat[c], i, type);
+            if (Cats->n_cats == 0) /* add field 0, cat 0 */
+                dig_cidx_add_cat(plus, 0, 0, i, type);
+        }
+    }
 
     if (build < GV_BUILD_AREAS)
         return 1;
