@@ -51,6 +51,16 @@ static int cmp(const void *pa, const void *pb)
    \return DB_OK on success
    \return DB_FAILED on failure
  */
+/* Drivers that pass SQL to a database engine which understands
+ * INSERT INTO ... SELECT. The DBF driver's own SQL parser (lib/db/sqlp)
+ * only accepts INSERT ... VALUES, and ODBC and OGR depend on the backend. */
+static int supports_insert_select(const char *drvname)
+{
+    return drvname &&
+           (strcmp(drvname, "sqlite") == 0 || strcmp(drvname, "pg") == 0 ||
+            strcmp(drvname, "mysql") == 0);
+}
+
 static int copy_table(const char *from_drvname, const char *from_dbname,
                       const char *from_tblname, const char *to_drvname,
                       const char *to_dbname, const char *to_tblname,
@@ -296,6 +306,32 @@ static int copy_table(const char *from_drvname, const char *from_dbname,
             db_close_database_shutdown_driver(from_driver);
         }
         return DB_FAILED;
+    }
+
+    /* Source and target share one driver and database, and no column or
+     * category filter applies: let the database copy all rows with one
+     * set-based statement instead of fetching every row through the driver
+     * and sending it back as a separate INSERT. The target table was just
+     * created from the source's columns, so the column order matches. */
+    if (from_driver == to_driver && !select && !selcol &&
+        supports_insert_select(to_drvname)) {
+        db_set_string(&sql, "insert into ");
+        db_append_string(&sql, to_tblname);
+        db_append_string(&sql, " select * from ");
+        db_append_string(&sql, from_tblname);
+        if (where) {
+            db_append_string(&sql, " where ");
+            db_append_string(&sql, where);
+        }
+        G_debug(3, "db__copy_table: %s", db_get_string(&sql));
+        if (db_execute_immediate(to_driver, &sql) != DB_OK) {
+            G_warning(_("Unable to copy rows: '%s'"), db_get_string(&sql));
+            db_close_database_shutdown_driver(to_driver);
+            return DB_FAILED;
+        }
+        db_commit_transaction(to_driver);
+        db_close_database_shutdown_driver(to_driver);
+        return DB_OK;
     }
 
     /* Open cursor with data */
